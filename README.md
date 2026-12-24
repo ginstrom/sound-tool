@@ -30,6 +30,8 @@ uvx --from "git+https://github.com/ginstrom/sound-tool@<commit>" sound sfx check
 uvx --from "sound-tool[tts] @ git+https://github.com/ginstrom/sound-tool@<commit>" sound voice render
 ```
 
+`sfx audition --spectrogram` needs the `spectrogram` extra, asked for the same way as `tts`.
+
 Effects build anywhere. Making voices takes an Apple silicon Mac and several
 gigabytes of models, which download on first use. That's a developer's problem
 only, because the finished files play anywhere.
