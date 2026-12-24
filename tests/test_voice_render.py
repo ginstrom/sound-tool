@@ -1,4 +1,4 @@
-"""`voice render` (design §5.8.5) over a fake engine: no weights, no network."""
+"""`voice render` over a fake engine: no weights, no network."""
 import json
 import shutil
 import subprocess
@@ -9,10 +9,11 @@ import soundfile as sf
 
 from conftest import run_cli
 from test_voice import ENGINE_SR, FakeEngine, babble
-from yomi_audio import loudness
-from yomi_audio.config import load_config
-from yomi_audio.errors import AudioError
-from yomi_audio.render import render_lines
+from sound_tool import loudness
+from sound_tool.config import load_config
+from sound_tool.errors import AudioError
+from sound_tool.render import render_lines
+from sound_tool.tts.models import PINS
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -139,3 +140,65 @@ def test_a_failing_engine_names_the_line(narrated):
 def test_the_cli_refuses_a_missing_jobs_file(narrated):
     result = run_cli("voice", "render", "--root", str(narrated))
     assert result.returncode == 1 and "narration.jobs.json" in result.stderr
+
+
+# One folder a language ------------------------------------------------------------
+
+LOCALES = '''formats = ["opus"]
+paths.voice = "../src/locales/{language}/voice"
+paths.voice_manifest = "../src/locales/{language}/voice/manifest.json"
+paths.voice_jobs = "voice.{language}.jobs.json"
+'''
+
+
+@pytest.fixture
+def localized(narrated):
+    path = narrated / "audio.toml"
+    path.write_text(LOCALES + path.read_text(), encoding="utf-8")
+    return narrated
+
+
+def japanese(line, spoken):
+    table = {**TABLE, "language": "ja", "design": {"reference_text": "今日はいい天気ですね。"}}
+    return {**job(line, spoken), "voiceTable": table}
+
+
+def write_language(root, language, jobs):
+    (root / f"voice.{language}.jobs.json").write_text(
+        json.dumps({"adapter_version": 1, "voice_settings": SETTINGS, "jobs": jobs}), encoding="utf-8")
+
+
+def test_a_language_renders_into_its_own_folder_and_leaves_the_others(localized):
+    write_language(localized, "ja", [japanese("pig.desk.1", "きょうじゅうって、なんじまでですか")])
+    write_language(localized, "en", [job("pig.desk.1", "By what time today?")])
+    _, engine = render(localized, language="ja")
+    assert engine.jobs[0].language == "ja" and engine.jobs[0].reference_text == "今日はいい天気ですね。"
+    locales = localized.parent / "src" / "locales"
+    assert sorted(p.name for p in (locales / "ja" / "voice").iterdir()) == ["manifest.json", "pig.desk.1.opus"]
+    before = (locales / "ja" / "voice" / "pig.desk.1.opus").read_bytes()
+    render(localized, language="en")
+    assert (locales / "en" / "voice" / "pig.desk.1.opus").exists()
+    assert (locales / "ja" / "voice" / "pig.desk.1.opus").read_bytes() == before
+
+
+def test_a_voice_of_another_language_is_refused(localized):
+    write_language(localized, "ja", [job("pig.desk.1", "By what time today?")])
+    with pytest.raises(AudioError, match="speaks en, not ja"):
+        render(localized, language="ja")
+
+
+# voice check ------------------------------------------------------------------------
+
+
+def test_voice_check_names_a_model_that_is_not_the_pinned_one(narrated):
+    result = run_cli("voice", "check", "--root", str(narrated))
+    assert result.returncode == 1
+    assert "narrator.model is 'm'" in result.stderr and "narrator.revision is 'rev1'" in result.stderr
+
+
+def test_voice_check_accepts_the_pins(narrated):
+    pin = PINS["chatterbox_turbo"]
+    path = narrated / "voices.toml"
+    path.write_text(path.read_text().replace('"m"', f'"{pin.repo}"').replace('"rev1"', f'"{pin.revision}"'))
+    result = run_cli("voice", "check", "--root", str(narrated))
+    assert result.returncode == 0, result.stderr

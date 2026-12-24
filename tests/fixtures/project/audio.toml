@@ -1,6 +1,6 @@
 # The audio build's settings: sample rate, banks, budgets, each group's
 # loudness target and peak ceiling, encoding, and the narration's
-# post-processing. See audio/CLAUDE.md and docs/designs/audio-pass.md §5.5.
+# post-processing. See the README.
 
 sample_rate = 48000
 gap_ms = 50                                   # silence between markers in a bank

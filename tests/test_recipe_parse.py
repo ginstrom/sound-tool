@@ -2,9 +2,9 @@ import textwrap
 
 import pytest
 
-from yomi_audio.config import load_config
-from yomi_audio.errors import AudioError
-from yomi_audio.recipe import cue_path, parse_recipe, resolve
+from sound_tool.config import load_config
+from sound_tool.errors import AudioError
+from sound_tool.recipe import cue_path, parse_recipe, resolve
 from conftest import FIXTURE
 
 GROUPS = load_config(FIXTURE).groups

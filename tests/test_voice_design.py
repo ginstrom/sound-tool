@@ -1,4 +1,4 @@
-"""`voice design <voice>` (design §5.8.3) over a fake design engine and encoder."""
+"""`voice design <voice>` over a fake design engine and encoder."""
 import json
 import tomllib
 from pathlib import Path
@@ -9,14 +9,12 @@ import soundfile as sf
 
 from conftest import run_cli
 from test_voice import ENGINE_SR, FakeDesign, FakeEncoder, babble
-from yomi_audio import loudness
-from yomi_audio.config import load_config
-from yomi_audio.design import design_emotions, read_voice
-from yomi_audio.errors import AudioError
-from yomi_audio.tts.base import EMOTION_MAP
-from yomi_audio.tts.models import PINS
-
-REPO_VOICES = Path(__file__).resolve().parents[3] / "audio" / "voices.toml"
+from sound_tool import loudness
+from sound_tool.config import load_config
+from sound_tool.design import design_emotions, read_voice
+from sound_tool.errors import AudioError
+from sound_tool.tts.base import EMOTION_MAP
+from sound_tool.tts.models import PINS
 
 VOICES = """\
 adapter_version = 1
@@ -220,22 +218,7 @@ def test_cli_refuses_fewer_than_one_candidate(voiced):
 # The real registry -------------------------------------------------------------------
 
 
-def test_the_narrator_is_pinned_to_the_models_the_engines_load():
-    voices = tomllib.loads(REPO_VOICES.read_text(encoding="utf-8"))
-    narrator = voices["narrator"]
-    pin = PINS[narrator["engine"]]
-    assert (narrator["model"], narrator["revision"]) == (pin.repo, pin.revision)
-    design = PINS["qwen3_design"]
-    assert (narrator["design"]["model"], narrator["design"]["revision"]) == (design.repo, design.revision)
-    fallback = narrator["fallback"]
-    pin = PINS[fallback["engine"]]
-    assert (fallback["model"], fallback["revision"]) == (pin.repo, pin.revision)
-    assert fallback["preset"]
-    assert narrator["clips"]["neutral"] == "voices/narrator/neutral.flac"
-    assert set(narrator["clips"]) <= set(narrator["emotions"])
-
-
-# Review round 1 ----------------------------------------------------------------------
+# Earlier runs --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

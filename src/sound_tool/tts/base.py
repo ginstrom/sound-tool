@@ -1,7 +1,7 @@
-"""The adapter every narration engine sits behind (design §5.8.4, §5.8.5).
+"""The adapter every narration engine sits behind .
 
 A `RenderJob` says what to speak and how; an `Engine` turns it into mono
-float32 PCM at the engine's own sample rate. `EMOTION_MAP` is the design's
+float32 PCM at the engine's own sample rate. `EMOTION_MAP` is the
 emotion table: the reference clip a Chatterbox voice clones for the emotion,
 the `exaggeration` interpolated by intensity, Chatterbox's `cfg_weight`, and
 the instruction Qwen3-TTS is given (in clip design and as the fallback).
@@ -19,6 +19,20 @@ from ..errors import AudioError
 ADAPTER_VERSION = 1
 
 DEFAULT_INTENSITY = 0.5
+DEFAULT_LANGUAGE = "en"
+
+# What each engine can speak, by the code a voice table's `language` gives, and
+# Qwen3's own name for it.
+QWEN_LANGUAGES = {
+    "zh": "chinese", "en": "english", "ja": "japanese", "ko": "korean", "de": "german", "fr": "french",
+    "ru": "russian", "pt": "portuguese", "es": "spanish", "it": "italian",
+}
+CHATTERBOX_LANGUAGES = frozenset(
+    "ar da de el en es fi fr he hi it ja ko ms nl no pl pt ru sv sw tr zh".split()
+)
+
+CLONING = frozenset({"chatterbox", "chatterbox_turbo", "chatterbox_multilingual", "qwen3_clone"})
+INSTRUCTED = frozenset({"qwen3_custom", "qwen3_design"})
 
 
 @dataclass(frozen=True)
@@ -29,7 +43,9 @@ class RenderJob:
     seed: int
     voice: dict                     # the voice's resolved table (engine, model, revision, params, ...)
     reference_clip: Path | None     # chatterbox engines: the emotion's clip
-    instruction: str | None         # qwen3 engines
+    instruction: str | None         # the engines in INSTRUCTED
+    language: str = DEFAULT_LANGUAGE
+    reference_text: str | None = None   # what the reference clip says (qwen3_clone)
 
 
 class Engine(Protocol):
@@ -59,6 +75,22 @@ EMOTION_MAP: dict[str, EmotionSpec] = {
     "triumphant": EmotionSpec("triumphant", (0.60, 0.90), 0.35, "Triumphant and rousing, ringing."),
     "whisper": EmotionSpec("whisper", (0.30, 0.50), 0.50, "Whispering, breathy and close."),
 }
+
+def language_of(voice: dict) -> str:
+    """The language a voice table speaks: its `language`, else English."""
+    return voice.get("language", DEFAULT_LANGUAGE)
+
+
+def qwen_language(engine: str, language: str) -> str:
+    if language not in QWEN_LANGUAGES:
+        raise AudioError(f"{engine}: can't speak '{language}' (only {', '.join(sorted(QWEN_LANGUAGES))})")
+    return QWEN_LANGUAGES[language]
+
+
+def english_only(engine: str, language: str) -> None:
+    if language != "en":
+        raise AudioError(f"{engine}: speaks only English, not '{language}'")
+
 
 # Qwen3's wording of intensity: "slightly" below this, "very" above the next.
 SLIGHTLY_BELOW = 0.34

@@ -1,5 +1,5 @@
 """`voice design <voice>`: emotion reference-clip candidates for a voice of
-`voices.toml` (design §5.8.3), for the author to pick by ear.
+`voices.toml`, for the author to pick by ear.
 
 The voice's neutral clip is the reference (`--neutral`, else the clip its
 `[<voice>.clips]` names, by default `voices/<voice>/neutral.flac`). For each
@@ -27,11 +27,10 @@ import soundfile as sf
 from . import loudness
 from .config import Config, read_toml
 from .errors import AudioError
-from .tts.base import EMOTION_MAP, emotion_spec
+from .tts.base import EMOTION_MAP, emotion_spec, language_of
 from .tts.similarity import THRESHOLD, cosine
-from .voice import CANDIDATES, postprocess, write_wav
+from .voice import CANDIDATES, VOICES_FILE, postprocess, write_wav
 
-VOICES_FILE = "voices.toml"
 DESIGN_FIELDS = ("description", "reference_text", "seed")
 RECORD = "design.json"
 REVIEW = "review.md"
@@ -204,7 +203,7 @@ def design_emotions(
         found = []
         for k in range(candidates):
             seed = design["seed"] + k
-            raw, engine_sr = engine.design(design["description"], design["reference_text"], instruction, seed)
+            raw, engine_sr = engine.design(design["description"], design["reference_text"], instruction, seed, language_of(table))
             clip = postprocess(raw, engine_sr, config, f"voice {voice} {emotion} candidate {k}")
             similarity = round(cosine(embedding, encoder.embed(clip, sr)), 4)
             offered = similarity >= THRESHOLD

@@ -1,7 +1,7 @@
 """Sound recipes: parse, validate, resolve a variant, render it.
 
 A recipe is `sfx/<bank>/<name>.toml` for the cue `<bank>.<name>` (the format
-is design §5.6). Rendering variant `k`:
+is in docs/recipes.md). Rendering variant `k`:
 
 1. Resolve: a generator seeded from `(seed, k)` draws every `[lo, hi]` range,
    layer by layer in file order and, within a layer, field by field in the

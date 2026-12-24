@@ -21,7 +21,7 @@ def load(pin: ModelPin):
             from mlx_audio.tts.utils import load_model
         except ImportError:
             raise AudioError(
-                "narration needs the tts extra: uv run --project tools/audio --extra tts yomi-audio ..."
+                "voices need the tts extra, on an Apple silicon Mac: install sound-tool[tts]"
             ) from None
         path = snapshot_download(pin.repo, revision=pin.revision)
         _loaded[key] = load_model(Path(path))

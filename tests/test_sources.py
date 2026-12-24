@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from yomi_audio.errors import AudioError
-from yomi_audio.sources import Registry, add_source, remove_source
+from sound_tool.errors import AudioError
+from sound_tool.sources import Registry, add_source, remove_source
 from conftest import SR, run_cli, write_wav
 
 
@@ -238,7 +238,7 @@ def test_cli_refuses_an_end_that_is_not_after_the_start_of_the_file(empty_projec
 
 
 def test_cli_reports_an_unexpected_failure_in_one_line(monkeypatch, capsys):
-    from yomi_audio import cli
+    from sound_tool import cli
 
     def broken(args):
         raise ValueError("something deep went wrong")

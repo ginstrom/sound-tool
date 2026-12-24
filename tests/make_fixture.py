@@ -1,6 +1,6 @@
 """Regenerates the fixture project's stand-in sources and impulses.
 
-    uv run --project tools/audio python tools/audio/tests/make_fixture.py
+    uv run python tests/make_fixture.py
 
 The design's example recipes (fixtures/project/sfx/) name sources that will
 come from Kenney, OpenGameArt and Freesound; here each id is a short
@@ -14,8 +14,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from yomi_audio.impulses import build_impulses
-from yomi_audio.sources import add_source
+from sound_tool.impulses import build_impulses
+from sound_tool.sources import add_source
 
 ROOT = Path(__file__).parent / "fixtures" / "project"
 SR = 48000
@@ -57,7 +57,7 @@ def main() -> int:
             wav = Path(scratch) / f"{id}.wav"
             sf.write(wav, stand_in(*spec), SR, subtype="FLOAT")
             add_source(ROOT, wav, id=id, collection="stand_in", licence="own",
-                       author="yomi-audio tests", url="local", notes="synthesised stand-in")
+                       author="sound tests", url="local", notes="synthesised stand-in")
     (ROOT / "impulses").mkdir()
     for name, text in IMPULSES.items():
         (ROOT / "impulses" / f"{name}.toml").write_text(text)

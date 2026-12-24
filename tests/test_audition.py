@@ -1,8 +1,8 @@
 import soundfile as sf
 import pytest
 
-from yomi_audio.audition import audition
-from yomi_audio.errors import AudioError
+from sound_tool.audition import audition
+from sound_tool.errors import AudioError
 from conftest import run_cli
 
 
@@ -57,4 +57,4 @@ def test_cli_names_a_bad_recipe_in_one_line(project):
     (project / "sfx" / "ui" / "bad.toml").write_text('variants = 1\nseed = 1\ngroup = "ui"\n[[layer]]\nvolume = 2\nsource = "x"\n')
     result = run_cli("sfx", "audition", "ui.bad", "--root", str(project))
     assert result.returncode == 1
-    assert result.stderr.strip() == "yomi-audio: ui.bad: layer 1: unknown field 'volume'"
+    assert result.stderr.strip() == "sound: ui.bad: layer 1: unknown field 'volume'"

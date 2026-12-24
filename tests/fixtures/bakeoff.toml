@@ -1,0 +1,79 @@
+# Eight lines by four configurations: the test that chose Yomi's narrator.
+label_seed = 20261114
+candidates = 4
+
+[voices.A]
+description = "A weathered storyteller in his fifties: low, warm, slightly gravelled, unhurried; neutral British accent; close and dry, no room."
+reference_text = "The old road winds north past the quiet village and over the bridge. Judge for yourself whether the thick smoke rising there means a hearth, or a warning."
+seed = 7
+
+[voices.B]
+description = "A woman in her forties: low, resonant, measured, a little husky; neutral British accent; close and dry."
+reference_text = "The old road winds north past the quiet village and over the bridge. Judge for yourself whether the thick smoke rising there means a hearth, or a warning."
+seed = 7
+
+[[configuration]]
+id = "a"
+engine = "chatterbox"
+clip = "emotion"
+
+[[configuration]]
+id = "b"
+engine = "chatterbox_turbo"
+clip = "neutral"
+
+[[configuration]]
+id = "c"
+engine = "qwen3_custom"
+preset = "Ryan"
+
+[[run]]
+configuration = "a"
+voice = "A"
+
+[[run]]
+configuration = "b"
+voice = "A"
+
+[[run]]
+configuration = "c"
+voice = "A"
+
+[[run]]
+configuration = "a"
+voice = "B"
+
+[[line]]
+text = "Each day the blight creeps a little further from the east, and each day the land remembers less of what it was."
+emotion = "neutral"
+
+[[line]]
+text = "Rest here a while. The fire is small, but it is ours, and it will see us through the night."
+emotion = "warm"
+
+[[line]]
+text = "Three were lost at the ford. Their names are written now in the guild hall's book, and nowhere else."
+emotion = "grave"
+only = { b = "[sigh] Three were lost at the ford. Their names are written now in the guild hall's book, and nowhere else." }
+
+[[line]]
+text = "Something moves beyond the ridge. Too many feet, too quiet, and coming this way."
+emotion = "tense"
+
+[[line]]
+text = "The Horror falls, and for the first time in a hundred days the wind from the east smells of rain."
+emotion = "triumphant"
+
+[[line]]
+text = "The watchtower stood for a season. Now only its stones remember the hands that raised them."
+emotion = "sad"
+only = { b = "[sigh] The watchtower stood for a season. Now only its stones remember the hands that raised them." }
+
+[[line]]
+text = "Listen. Under the wind... the Source is breathing."
+emotion = "whisper"
+only = { b = "[sigh] Listen. Under the wind... the Source is breathing." }
+
+[[line]]
+text = "Who will hold the encampment when the hobgoblins come down past the Salamander Pool, and the kobolds crawl from their warrens?"
+emotion = "neutral"

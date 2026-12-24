@@ -1,13 +1,14 @@
-"""`voice render`: the shipped narration lines (design §5.8.5).
+"""`voice render`: the shipped lines.
 
-Reads `<root>/narration.jobs.json` (written by `npm run narration:export`),
-compares each job's hash with `<root>/voice.manifest.json` and renders only
+Reads the project's job file (`paths.voice_jobs`, which the project writes),
+compares each job's hash with `paths.voice_manifest` and renders only
 the lines whose hash differs, that have no entry or whose files are missing.
-A line is rendered by the engine its voice table names (Chatterbox clones the
-voice's clip for the emotion, else its neutral clip; Qwen3 is told the
-emotion), put through audio.toml's [voice] chain, encoded as
-`public/assets/voice/<line>.opus` (mono, voip) and `.mp3` (mono VBR), and
-recorded in the manifest. Files of lines no longer in the jobs are deleted
+A line is rendered by the engine its voice table names (a cloning engine is
+given the voice's clip for the emotion, else its neutral clip; a Qwen3 engine
+that takes instructions is told the emotion) in the voice's `language`, put
+through audio.toml's [voice] chain, encoded into `paths.voice` as `<line>.opus`
+(mono, voip) and `.mp3` (mono VBR), whichever `formats` lists, and recorded in
+the manifest. With {language} in the paths, one run renders one language. Files of lines no longer in the jobs are deleted
 with their entries. Nothing is written when the job file's adapter version
 differs from `voices.toml`'s or the adapter's.
 """
@@ -18,16 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import loudness
-from .build import manifest_text, voice_dir
+from .build import manifest_text
 from .config import Config, read_toml
 from .errors import AudioError
-from .tts.base import ADAPTER_VERSION, RenderJob, qwen_instruction
-from .voice import postprocess, write_wav
+from .tts.base import ADAPTER_VERSION, CLONING, INSTRUCTED, RenderJob, language_of, qwen_instruction
+from .voice import VOICES_FILE, postprocess, write_wav
 
-JOBS_FILE = "narration.jobs.json"
-MANIFEST_FILE = "voice.manifest.json"
-VOICES_FILE = "voices.toml"
-FORMATS = ("opus", "mp3")
 PEAK_SLACK_DB = 0.01      # true-peak measurement noise allowed over the ceiling
 
 
@@ -38,9 +35,10 @@ class RenderReport:
     deleted: list[str] = field(default_factory=list)
 
 
-def _read_json(path: Path, what: str) -> dict:
+def _read_json(path: Path, jobs: bool = False) -> dict:
+    what = path.name
     if not path.exists():
-        raise AudioError(f"{what}: not found at {path} (run `npm run narration:export`)" if what == JOBS_FILE else f"{what}: not found at {path}")
+        raise AudioError(f"{what}: not found at {path}" + (" (export the project's lines first)" if jobs else ""))
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
@@ -48,10 +46,10 @@ def _read_json(path: Path, what: str) -> dict:
 
 
 def _reference(root: Path, job: dict) -> Path | None:
-    """The clip a Chatterbox voice clones for the job's emotion: the emotion's
+    """The clip a cloning engine is given for the job's emotion: the emotion's
     own clip, else the voice's neutral one."""
     table = job["voiceTable"]
-    if table["engine"].startswith("qwen3"):
+    if table["engine"] not in CLONING:
         return None
     clips = table.get("clips") or {}
     relative = clips.get(job["emotion"]) or clips.get("neutral")
@@ -65,10 +63,11 @@ def _reference(root: Path, job: dict) -> Path | None:
 
 def _render_job(root: Path, job: dict) -> RenderJob:
     table = job["voiceTable"]
-    instruction = qwen_instruction(job["emotion"], job["intensity"]) if table["engine"].startswith("qwen3") else None
+    instruction = qwen_instruction(job["emotion"], job["intensity"]) if table["engine"] in INSTRUCTED else None
     return RenderJob(
         text=job["spoken"], emotion=job["emotion"], intensity=job["intensity"], seed=job["seed"],
         voice=table, reference_clip=_reference(root, job), instruction=instruction,
+        language=language_of(table), reference_text=(table.get("design") or {}).get("reference_text"),
     )
 
 
@@ -84,27 +83,34 @@ def _encode(wav: Path, out: Path, fmt: str, settings: dict) -> None:
         raise AudioError(f"ffmpeg could not encode {out.name}: {' '.join(result.stderr.split())}")
 
 
-def _needs_render(job: dict, manifest: dict, folder: Path) -> bool:
+def _needs_render(job: dict, manifest: dict, folder: Path, formats: tuple[str, ...]) -> bool:
     entry = manifest["lines"].get(job["line"])
-    files = all((folder / f"{job['line']}.{fmt}").is_file() for fmt in FORMATS)
+    files = all((folder / f"{job['line']}.{fmt}").is_file() for fmt in formats)
     return entry is None or entry.get("hash") != job["hash"] or not files
 
 
-def render_lines(config: Config, engines: dict, echo=print) -> RenderReport:
+def render_lines(config: Config, engines: dict, language: str | None = None, echo=print) -> RenderReport:
     root = Path(config.root)
-    jobs_file = _read_json(root / JOBS_FILE, JOBS_FILE)
+    jobs_path = config.path("voice_jobs", language)
+    jobs_file = _read_json(jobs_path, jobs=True)
     registry = read_toml(root / VOICES_FILE, VOICES_FILE)
     for what, version in (("voices.toml", registry.get("adapter_version")), ("the adapter", ADAPTER_VERSION)):
         if jobs_file.get("adapter_version") != version:
             raise AudioError(
-                f"{JOBS_FILE}: adapter_version {jobs_file.get('adapter_version')} differs from {what}'s {version}; "
-                "run `npm run narration:export` again"
+                f"{jobs_path.name}: adapter_version {jobs_file.get('adapter_version')} differs from {what}'s {version}; "
+                "export the project's lines again"
             )
     jobs = jobs_file["jobs"]
-    manifest_path = root / MANIFEST_FILE
-    manifest = _read_json(manifest_path, MANIFEST_FILE) if manifest_path.exists() else {"version": 1, "lines": {}}
+    if language:
+        for job in jobs:
+            if language_of(job["voiceTable"]) != language:
+                raise AudioError(
+                    f"line {job['line']}: voice {job['voice']} speaks {language_of(job['voiceTable'])}, not {language}"
+                )
+    manifest_path = config.path("voice_manifest", language)
+    manifest = _read_json(manifest_path) if manifest_path.exists() else {"version": 1, "lines": {}}
     manifest.setdefault("lines", {})
-    folder = voice_dir(root)
+    folder = config.path("voice", language)
     folder.mkdir(parents=True, exist_ok=True)
     sr = config.sample_rate
     report = RenderReport()
@@ -112,7 +118,7 @@ def render_lines(config: Config, engines: dict, echo=print) -> RenderReport:
 
     for job in jobs:
         line = job["line"]
-        if not _needs_render(job, manifest, folder):
+        if not _needs_render(job, manifest, folder, config.formats):
             report.skipped.append(line)
             continue
         engine_name = job["voiceTable"]["engine"]
@@ -127,7 +133,7 @@ def render_lines(config: Config, engines: dict, echo=print) -> RenderReport:
                 raise AudioError(f"line {line}: true peak {peak:.2f} dBTP is over {ceiling}")
             with tempfile.TemporaryDirectory() as tmp:
                 wav = write_wav(Path(tmp) / f"{line}.wav", clip, sr)
-                for fmt in FORMATS:
+                for fmt in config.formats:
                     _encode(wav, folder / f"{line}.{fmt}", fmt, config.encode.get("voice", {}))
         except AudioError as error:
             raise AudioError(str(error) if str(error).startswith(f"line {line}") else f"line {line}: {error}") from None
@@ -143,7 +149,7 @@ def render_lines(config: Config, engines: dict, echo=print) -> RenderReport:
 
     wanted = {job["line"] for job in jobs}
     for path in sorted(folder.glob("*")):
-        if path.suffix[1:] in FORMATS and path.stem not in wanted:
+        if path.suffix[1:] in config.formats and path.stem not in wanted:
             path.unlink()
             if path.stem not in report.deleted:
                 report.deleted.append(path.stem)
@@ -154,10 +160,10 @@ def render_lines(config: Config, engines: dict, echo=print) -> RenderReport:
 
     limit = config.budgets.get("voice_bytes_per_format")
     if limit is not None:
-        for fmt in FORMATS:
+        for fmt in config.formats:
             used = sum(p.stat().st_size for p in folder.glob(f"*.{fmt}"))
             if used > int(limit):
-                raise AudioError(f"budget voice_bytes_per_format: public/assets/voice/*.{fmt} hold {used:,} bytes, over {int(limit):,}")
+                raise AudioError(f"budget voice_bytes_per_format: {folder.name}/*.{fmt} hold {used:,} bytes, over {int(limit):,}")
 
     text = manifest_text(manifest)
     if not manifest_path.exists() or manifest_path.read_text(encoding="utf-8") != text:

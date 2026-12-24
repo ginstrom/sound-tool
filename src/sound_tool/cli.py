@@ -1,18 +1,19 @@
-"""`yomi-audio`: the command line.
+"""`sound`: the command line.
 
-    yomi-audio source add <file> --id ID --collection C --licence L --author A --url U ...
-    yomi-audio source remove <id>
-    yomi-audio impulse build [NAME ...]
-    yomi-audio sfx audition <cue> ... [--out DIR] [--spectrogram]
-    yomi-audio sfx build [--bank B] [--cue C]
-    yomi-audio sfx check
-    yomi-audio voice design <voice> [--emotions E,...] [--candidates N] [--neutral WAV] [--out DIR]
-    yomi-audio voice bakeoff [--redesign]
-    yomi-audio voice render
+    sound source add <file> --id ID --collection C --licence L --author A --url U ...
+    sound source remove <id>
+    sound impulse build [NAME ...]
+    sound sfx audition <cue> ... [--out DIR] [--spectrogram]
+    sound sfx build [--bank B] [--cue C]
+    sound sfx check
+    sound voice design <voice> [--emotions E,...] [--candidates N] [--neutral WAV] [--out DIR]
+    sound voice bakeoff [--redesign]
+    sound voice render [--language L]
+    sound voice check
 
-The voice commands need the `tts` extra (uv run --project tools/audio --extra tts ...).
+`voice design`, `bakeoff` and `render` need the `tts` extra, on an Apple silicon Mac.
 
-Every command takes `--root` (default: the repository's `audio/`). A user's
+Every command takes `--root` (default: the nearest `audio/` with an `audio.toml`). A user's
 mistake prints one line naming what is at fault and exits 1; so does any
 other failure (its type and message, never a traceback).
 """
@@ -27,14 +28,14 @@ from .errors import AudioError
 
 def _root_option() -> argparse.ArgumentParser:
     parent = argparse.ArgumentParser(add_help=False)
-    parent.add_argument("--root", type=Path, default=None, help="the audio project (default: the repository's audio/)")
+    parent.add_argument("--root", type=Path, default=None, help="the audio project (default: the nearest audio/ with an audio.toml)")
     return parent
 
 
 def _parser() -> argparse.ArgumentParser:
     root = _root_option()
-    parser = argparse.ArgumentParser(prog="yomi-audio", description="Yomi's audio tool.")
-    parser.add_argument("--version", action="version", version=f"yomi-audio {__version__}")
+    parser = argparse.ArgumentParser(prog="sound", description="Sound effects and recorded voices from text.")
+    parser.add_argument("--version", action="version", version=f"sound {__version__}")
     groups = parser.add_subparsers(dest="group", required=True)
 
     source = groups.add_parser("source", help="the sources registry").add_subparsers(dest="command", required=True)
@@ -72,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     sfx_check = sfx.add_parser("check", parents=[root], help="fail if a built file is stale, altered or over budget")
     sfx_check.set_defaults(run=_sfx_check)
 
-    voice = groups.add_parser("voice", help="narration (needs the tts extra)").add_subparsers(dest="command", required=True)
+    voice = groups.add_parser("voice", help="recorded lines").add_subparsers(dest="command", required=True)
     design = voice.add_parser("design", parents=[root], help="emotion reference-clip candidates for a voice of voices.toml")
     design.add_argument("voice", help="the voice's table in voices.toml (e.g. narrator)")
     design.add_argument("--emotions", help="comma-separated (default: every one the voice declares but neutral)")
@@ -80,11 +81,14 @@ def _parser() -> argparse.ArgumentParser:
     design.add_argument("--neutral", type=Path, help="the neutral reference (default: the voice's clips.neutral)")
     design.add_argument("--out", type=Path, help="output folder (default: <root>/.audition/voice-<voice>/)")
     design.set_defaults(run=_voice_design)
-    bakeoff = voice.add_parser("bakeoff", parents=[root], help="render the narration listening test into bakeoff/")
-    bakeoff.add_argument("--redesign", action="store_true", help="design the narrators again even if bakeoff/designed/ holds them")
+    bakeoff = voice.add_parser("bakeoff", parents=[root], help="render bakeoff.toml's listening test into bakeoff/")
+    bakeoff.add_argument("--redesign", action="store_true", help="design the voices again even if bakeoff/designed/ holds them")
     bakeoff.set_defaults(run=_voice_bakeoff)
-    render = voice.add_parser("render", parents=[root], help="render the narration lines whose inputs changed")
+    render = voice.add_parser("render", parents=[root], help="render the lines whose inputs changed")
+    render.add_argument("--language", help="which language's lines, when audio.toml's voice paths hold {language}")
     render.set_defaults(run=_voice_render)
+    check = voice.add_parser("check", parents=[root], help="fail if voices.toml names other models than this version loads")
+    check.set_defaults(run=_voice_check)
     return parser
 
 
@@ -176,7 +180,7 @@ def _voice_render(args) -> int:
     from .render import render_lines
     from .voice import real_engines
 
-    render_lines(load_config(args.root), _LazyEngines(real_engines))
+    render_lines(load_config(args.root), _LazyEngines(real_engines), language=args.language)
     return 0
 
 
@@ -198,12 +202,24 @@ class _LazyEngines:
         return self._engines()[name]
 
 
+def _voice_check(args) -> int:
+    from .build import BuildFailed
+    from .voice import pin_problems
+
+    problems = pin_problems(args.root)
+    if problems:
+        raise BuildFailed("voice check", problems)
+    print("voice check: voices.toml names the models this version loads")
+    return 0
+
+
 def _voice_bakeoff(args) -> int:
+    from .bakeoff import bakeoff
     from .config import load_config
-    from .voice import bakeoff, real_encoder, real_engines
+    from .voice import real_encoder, real_engines
 
     out = bakeoff(load_config(args.root), real_engines(), real_encoder(), redesign=args.redesign)
-    print(f"wrote {out}: c01.wav ... c32.wav, key.json, score.md, neutral_candidates/, designed/")
+    print(f"wrote {out}: the blind clips, key.json, score.md, neutral_candidates/, designed/")
     return 0
 
 
@@ -213,9 +229,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.run(args)
     except AudioError as error:
-        print(f"yomi-audio: {error}", file=sys.stderr)
+        print(f"sound: {error}", file=sys.stderr)
         return 1
     except Exception as error:  # a fault the tool did not foresee: still one line, no traceback
         detail = " ".join(str(error).split())
-        print(f"yomi-audio: {args.group} {args.command}: unexpected {type(error).__name__}: {detail}", file=sys.stderr)
+        print(f"sound: {args.group} {args.command}: unexpected {type(error).__name__}: {detail}", file=sys.stderr)
         return 1

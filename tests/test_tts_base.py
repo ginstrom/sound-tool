@@ -2,11 +2,16 @@
 and that the engines import without the `tts` extra."""
 import subprocess
 import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from yomi_audio.errors import AudioError
-from yomi_audio.tts.base import (
+from sound_tool.errors import AudioError
+from sound_tool.tts import (
+    _mlx, chatterbox, chatterbox_multilingual, chatterbox_turbo, qwen3_clone, qwen3_custom, qwen3_design,
+)
+from sound_tool.tts.base import (
     ADAPTER_VERSION,
     EMOTION_MAP,
     RenderJob,
@@ -92,12 +97,75 @@ def test_engines_import_without_the_tts_extra():
     """The engine modules and the CLI load without touching mlx or torch."""
     code = (
         "import sys\n"
-        "import yomi_audio.cli, yomi_audio.voice\n"
-        "from yomi_audio.tts import chatterbox, chatterbox_turbo, qwen3_custom, qwen3_design, similarity, models\n"
+        "import sound_tool.cli, sound_tool.voice\n"
+        "from sound_tool.tts import models\n"
+        "from sound_tool.voice import real_engines\n"
+        "assert set(real_engines()) == set(models.PINS)\n"
         "for name in ('mlx', 'mlx_audio', 'torch'):\n"
         "    assert name not in sys.modules, name\n"
-        "for module in (chatterbox, chatterbox_turbo, qwen3_custom, qwen3_design):\n"
-        "    assert module.Engine.name in ('chatterbox', 'chatterbox_turbo', 'qwen3_custom', 'qwen3_design')\n"
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def spoken(language, **kwargs):
+    return RenderJob(text="こんにちは", emotion="neutral", intensity=0.5, seed=1, voice={"preset": "Ryan"},
+                     reference_clip=Path("clip.flac"), instruction=None, language=language, **kwargs)
+
+
+@pytest.mark.parametrize("module, language", [
+    (chatterbox, "ja"), (chatterbox_turbo, "ja"), (chatterbox_multilingual, "xx"), (qwen3_custom, "sv"), (qwen3_clone, "sv"),
+])
+def test_an_engine_refuses_a_language_it_cannot_speak_before_loading(module, language, monkeypatch):
+    monkeypatch.setattr(_mlx, "load", lambda pin: pytest.fail("loaded a model"))
+    with pytest.raises(AudioError, match=f"'{language}'"):
+        module.Engine().render(spoken(language))
+
+
+class Model:
+    sample_rate = 24000
+
+    def __init__(self):
+        self.asked = {}
+
+    def _take(self, **kwargs):
+        self.asked = kwargs
+        return [SimpleNamespace(audio=[0.1, 0.2], sample_rate=self.sample_rate)]
+
+    generate = generate_custom_voice = generate_voice_design = _take
+
+
+@pytest.fixture
+def model(monkeypatch):
+    model = Model()
+    monkeypatch.setattr(_mlx, "load", lambda pin: model)
+    monkeypatch.setattr(_mlx, "seed", lambda value: None)
+    return model
+
+
+def test_the_language_reaches_each_engine_in_its_own_words(model, monkeypatch):
+    qwen3_custom.Engine().render(spoken("ja"))
+    assert model.asked["language"] == "japanese"
+    qwen3_design.Engine().design("A bear.", "こんにちは", None, 1, "ja")
+    assert model.asked["language"] == "japanese"
+    qwen3_clone.Engine().render(spoken("ja", reference_text="どうも"))
+    assert (model.asked["lang_code"], model.asked["ref_text"]) == ("japanese", "どうも")
+    monkeypatch.setattr(chatterbox_multilingual, "find_spec", lambda name: object())
+    chatterbox_multilingual.Engine().render(spoken("ja"))
+    assert model.asked["lang_code"] == "ja"
+
+
+def test_english_is_asked_for_as_it_always_was(model):
+    qwen3_custom.Engine().render(spoken("en"))
+    assert model.asked["language"] == "english"
+
+
+def test_japanese_without_the_kanji_reader_is_refused(model, monkeypatch):
+    monkeypatch.setattr(chatterbox_multilingual, "find_spec", lambda name: None)
+    with pytest.raises(AudioError, match="pykakasi"):
+        chatterbox_multilingual.Engine().render(spoken("ja"))
+
+
+def test_qwen_clone_needs_to_know_what_its_clip_says(model):
+    with pytest.raises(AudioError, match="what it says"):
+        qwen3_clone.Engine().render(spoken("ja"))

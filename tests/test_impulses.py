@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from yomi_audio.errors import AudioError
-from yomi_audio.impulses import build_impulses
-from yomi_audio.sources import Registry, sha256_file
+from sound_tool.errors import AudioError
+from sound_tool.impulses import build_impulses
+from sound_tool.sources import Registry, sha256_file
 from conftest import run_cli
 
 ROOM = """

@@ -6,7 +6,7 @@ and with `--spectrogram` a PNG beside each: the waveform over a log-frequency
 spectrogram in dB, titled with the cue, variant, loudness, true peak and
 length. Prints a table of each variant's loudness by its group's measure,
 true peak and length, each marked against the group's tolerance, ceiling and
-the recipe's `max_ms`. Nothing is judged here: `sfx build` (step 02) enforces.
+the recipe's `max_ms`. Nothing is judged here: `sfx build` enforces.
 """
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -49,7 +49,7 @@ def _spectrogram(path: Path, x: np.ndarray, sr: int, title: str):
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
-        raise AudioError("--spectrogram needs matplotlib (the tool's dev group: uv run --project tools/audio ...)") from None
+        raise AudioError("--spectrogram needs matplotlib (sound-tool's `spectrogram` extra)") from None
     from scipy.signal import spectrogram
 
     t = np.arange(len(x)) / sr

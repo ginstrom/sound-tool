@@ -6,11 +6,11 @@ import sys
 import numpy as np
 import pytest
 
-from yomi_audio import loudness
-from yomi_audio.config import load_config
-from yomi_audio.errors import AudioError
-from yomi_audio.recipe import load_recipe, render, render_variant
-from yomi_audio.sources import Registry
+from sound_tool import loudness
+from sound_tool.config import load_config
+from sound_tool.errors import AudioError
+from sound_tool.recipe import load_recipe, render, render_variant
+from sound_tool.sources import Registry
 from conftest import FIXTURE
 
 EXAMPLES = ["battle.hit.slash", "battle.impact.fireball", "ui.click"]
@@ -54,9 +54,9 @@ def test_a_variant_renders_the_same_alone_or_after_others():
 RENDER_IN_A_FRESH_PROCESS = """
 import hashlib, sys
 import numpy as np
-from yomi_audio.config import load_config
-from yomi_audio.recipe import load_recipe, render
-from yomi_audio.sources import Registry
+from sound_tool.config import load_config
+from sound_tool.recipe import load_recipe, render
+from sound_tool.sources import Registry
 root = sys.argv[1]
 config = load_config(root)
 digest = hashlib.sha256()
@@ -164,7 +164,7 @@ def test_an_unreadable_source_is_named_not_a_traceback(project):
     path = project / "sources.toml"
     text = path.read_text()
     at = text.index('id = "rpg_knife_slice_1"')
-    from yomi_audio.sources import sha256_file
+    from sound_tool.sources import sha256_file
 
     rest = re.sub(r'(?m)^sha256 = ".*"$', f'sha256 = "{sha256_file(flac)}"', text[at:], count=1)
     path.write_text(text[:at] + rest)

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from yomi_audio import synth
+from sound_tool import synth
 
 SR = 48000
 

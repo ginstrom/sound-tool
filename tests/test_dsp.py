@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from yomi_audio import dsp
+from sound_tool import dsp
 
 SR = 48000
 

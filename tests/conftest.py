@@ -17,6 +17,7 @@ def project(tmp_path) -> Path:
     """A copy of the fixture project, safe to write to."""
     root = tmp_path / "audio"
     shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns(".audition"))
+    shutil.copy(TESTS / "fixtures" / "bakeoff.toml", root / "bakeoff.toml")
     return root
 
 
@@ -37,7 +38,7 @@ def write_wav(path: Path, x: np.ndarray, sr: int = SR) -> Path:
 
 def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "yomi_audio", *args],
+        [sys.executable, "-m", "sound_tool", *args],
         capture_output=True,
         text=True,
         cwd=cwd,

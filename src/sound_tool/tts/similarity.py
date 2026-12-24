@@ -1,5 +1,5 @@
 """Speaker similarity: the cosine between Chatterbox's voice-encoder
-embeddings of two clips (design §5.8.3). Candidates below `THRESHOLD` of the
+embeddings of two clips. Candidates below `THRESHOLD` of the
 neutral clip are taken for another voice."""
 import numpy as np
 

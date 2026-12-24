@@ -1,15 +1,15 @@
 """`sfx build` and `sfx check`: recipes to banks, and banks against recipes (C6).
 
-Paths, for a project root `<repo>/audio`:
+Paths, from the project's root:
 
-- recipes `audio/sfx/<bank>/<name>.toml`, the cue `<bank>.<name>`;
-- the manifest `audio/sfx.manifest.json`;
-- the banks `<repo>/public/assets/audio/sfx/<bank>.{opus,mp3,json}`;
-- voice files (budget only) `<repo>/public/assets/voice/*.{opus,mp3}`.
+- recipes `sfx/<bank>/<name>.toml`, the cue `<bank>.<name>`;
+- the manifest `sfx.manifest.json`;
+- the banks `<paths.sfx>/<bank>.{opus,mp3,json}`, in `audio.toml`'s `formats`;
+- voice files (budget only) `<paths.voice>/*.{opus,mp3}`.
 
 **Build.** Each cue's `inputs` hash covers its recipe's text, the SHA-256 of
 every source and impulse file it names (and each one's recorded licence and
-SHA-256), `audio.toml`, the tool's version and `uv.lock`. Every source of
+SHA-256), `audio.toml` and the tool's `RENDERER_VERSION`. Every source of
 every recipe is verified on every build, before anything is decided, so an
 incremental build refuses a licence or hash that went bad since the last. A cue is *changed* when its hash differs from the manifest's (or it
 is new); a bank is *touched* when one of its cues changed, was removed or was
@@ -19,7 +19,7 @@ deterministic, so an unchanged cue renders the same PCM) and checked
 (`checks.py`); all failures of a run are reported together and nothing is
 written. A touched bank is then laid out (cues in sorted order, variants in
 order, each padded to a whole millisecond, `gap_ms` of silence before each
-marker and after the last), encoded with ffmpeg to Opus and MP3, and its
+marker and after the last), encoded with ffmpeg in each format, and its
 Phaser audio-sprite JSON written. The budgets are checked before any file is
 written. Untouched banks are left alone, byte for byte.
 
@@ -29,6 +29,7 @@ of their size and SHA-256.
 """
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -39,23 +40,30 @@ import numpy as np
 import soundfile as sf
 
 from . import __version__, checks
-from .config import CONFIG_FILE, Config, load_config
+from .config import CONFIG_FILE, LANGUAGE_SLOT, Config, load_config
 from .errors import AudioError
 from .recipe import CUE_PATTERN, Recipe, parse_recipe, render_variant, verify_sources
 from .sources import Registry, sha256_file
 
 MANIFEST_FILE = "sfx.manifest.json"
 MANIFEST_VERSION = 1
-FORMATS = ("opus", "mp3")
-LOCK_FILE = Path(__file__).resolve().parents[1] / "uv.lock"
+# Raised when a change to the tool, or to a pinned dependency, makes a recipe
+# render different samples. Every cue's inputs hash includes it, so a raise
+# renders every project's cues again; a release that doesn't raise it leaves
+# them alone. tests/test_golden.py fails when samples change and this doesn't.
+RENDERER_VERSION = 1
 
 
-def bank_dir(root: Path) -> Path:
-    return Path(root).parent / "public" / "assets" / "audio" / "sfx"
-
-
-def voice_dir(root: Path) -> Path:
-    return Path(root).parent / "public" / "assets" / "voice"
+def voice_folders(config: Config) -> list[Path]:
+    """Every folder of finished voice files: one, or one a language."""
+    text = config.paths["voice"]
+    if LANGUAGE_SLOT not in text:
+        return [config.path("voice")]
+    before, after = text.split(LANGUAGE_SLOT, 1)
+    parent = Path(os.path.normpath(config.root / before))
+    if not parent.exists():
+        return []
+    return [f for f in (Path(os.path.normpath(p / after.strip("/"))) for p in sorted(parent.iterdir())) if f.is_dir()]
 
 
 class BuildFailed(AudioError):
@@ -113,8 +121,7 @@ class Hasher:
         self._files: dict[Path, str | None] = {}
         self.common = {
             "audio_toml": sha256_file(config.root / CONFIG_FILE),
-            "tool": f"yomi-audio {__version__}",
-            "uv_lock": sha256_file(LOCK_FILE) if LOCK_FILE.exists() else None,
+            "renderer": RENDERER_VERSION,
         }
 
     def _file(self, path: Path) -> str | None:
@@ -156,7 +163,7 @@ def read_manifest(root: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
-        raise AudioError(f"{MANIFEST_FILE}: not valid JSON ({error}); rebuild it with `npm run sounds`") from None
+        raise AudioError(f"{MANIFEST_FILE}: not valid JSON ({error}); rebuild it with `sound sfx build`") from None
     if data.get("version") != MANIFEST_VERSION:
         raise AudioError(f"{MANIFEST_FILE}: version {data.get('version')!r}, expected {MANIFEST_VERSION}")
     data.setdefault("banks", {})
@@ -181,13 +188,13 @@ def _sources_over_budget(config: Config) -> str | None:
     limit = _budget(config, "sources_bytes")
     used = _folder_bytes(config.root / "sources", config.root / "voices")
     if limit is not None and used > limit:
-        return f"budget sources_bytes: audio/sources and audio/voices hold {used:,} bytes, over {limit:,}"
+        return f"budget sources_bytes: sources/ and voices/ hold {used:,} bytes, over {limit:,}"
     return None
 
 
-def _bank_file_problems(bank: str, record: dict, folder: Path) -> list[str]:
+def _bank_file_problems(bank: str, record: dict, folder: Path, formats: tuple[str, ...]) -> list[str]:
     out = []
-    for fmt in FORMATS:
+    for fmt in formats:
         path = folder / f"{bank}.{fmt}"
         if not path.is_file():
             out.append(f"bank {bank}: {path.name} is missing")
@@ -213,7 +220,9 @@ def _encode(wav: Path, out: Path, fmt: str, settings: dict) -> None:
         raise AudioError(f"ffmpeg could not encode {out.name}: {' '.join(result.stderr.split())}")
 
 
-def expected_sprite(bank: str, durations: list[tuple[str, int]], gap_ms: int) -> tuple[dict, int]:
+def expected_sprite(
+    bank: str, durations: list[tuple[str, int]], gap_ms: int, formats: tuple[str, ...]
+) -> tuple[dict, int]:
     """The bank's Phaser audio-sprite JSON for its markers and their
     durations (ms) in order, and the bank's length in ms: `gap_ms` before
     each marker and after the last."""
@@ -222,7 +231,7 @@ def expected_sprite(bank: str, durations: list[tuple[str, int]], gap_ms: int) ->
         at_ms += gap_ms
         spritemap[marker] = {"start": at_ms / 1000, "end": (at_ms + duration) / 1000, "loop": False}
         at_ms += duration
-    return {"resources": [f"{bank}.{fmt}" for fmt in FORMATS], "spritemap": spritemap}, at_ms + gap_ms
+    return {"resources": [f"{bank}.{fmt}" for fmt in formats], "spritemap": spritemap}, at_ms + gap_ms
 
 
 def _layout(cues: list[str], pcm: dict[str, list[np.ndarray]], sr: int, gap_ms: int):
@@ -264,7 +273,7 @@ def build(root: Path, bank: str | None = None, cue: str | None = None, echo=prin
         raise BuildFailed("sfx build", errors)
 
     old = read_manifest(root) or {"version": MANIFEST_VERSION, "banks": {}, "cues": {}}
-    out_dir = bank_dir(root)
+    out_dir = config.path("sfx")
     hasher = Hasher(config, registry)
     inputs = {c: hasher.inputs(r) for c, r in recipes.items()}
     report = Report()
@@ -274,7 +283,7 @@ def build(root: Path, bank: str | None = None, cue: str | None = None, echo=prin
     touched |= {_bank_of(cue)} if cue else set()
     touched |= {bank} if bank else set()
     for name, record in old["banks"].items():
-        if _bank_file_problems(name, record, out_dir):
+        if _bank_file_problems(name, record, out_dir, config.formats):
             touched.add(name)
     banks_now = {_bank_of(c) for c in recipes}
     touched |= banks_now - set(old["banks"])
@@ -308,7 +317,7 @@ def build(root: Path, bank: str | None = None, cue: str | None = None, echo=prin
         raise AudioError("sfx build: ffmpeg is not on the PATH")
     manifest = {
         "version": MANIFEST_VERSION,
-        "tool": f"yomi-audio {__version__}",
+        "tool": f"sound {__version__}",
         "banks": {b: r for b, r in old["banks"].items() if b in banks_now and b not in touched},
         "cues": {c: e for c, e in old["cues"].items() if c in recipes and _bank_of(c) not in touched},
     }
@@ -318,12 +327,12 @@ def build(root: Path, bank: str | None = None, cue: str | None = None, echo=prin
             cues = [c for c in recipes if _bank_of(c) == name]
             samples, durations = _layout(cues, pcm, sr, gap_ms)
             sprite, total_ms = expected_sprite(
-                name, [(f"{c}#{k}", d) for c in cues for k, d in enumerate(durations[c])], gap_ms
+                name, [(f"{c}#{k}", d) for c in cues for k, d in enumerate(durations[c])], gap_ms, config.formats
             )
             wav = scratch / f"{name}.wav"
             sf.write(wav, samples.astype(np.float32), sr, subtype="FLOAT")
             record = {"durationMs": total_ms}
-            for fmt in FORMATS:
+            for fmt in config.formats:
                 _encode(wav, scratch / f"{name}.{fmt}", fmt, config.encode.get("sfx", {}))
                 path = scratch / f"{name}.{fmt}"
                 record[fmt] = {"bytes": path.stat().st_size, "sha256": sha256_file(path)}
@@ -346,7 +355,7 @@ def build(root: Path, bank: str | None = None, cue: str | None = None, echo=prin
         for produced in sorted(scratch.iterdir()):
             shutil.copyfile(produced, out_dir / produced.name)
     for name in sorted(set(old["banks"]) - banks_now):
-        for suffix in (*FORMATS, "json"):
+        for suffix in (*config.formats, "json"):
             (out_dir / f"{name}.{suffix}").unlink(missing_ok=True)
         report.deleted_banks.append(name)
     text = manifest_text(manifest)
@@ -362,7 +371,7 @@ def _sfx_over_budget(config: Config, manifest: dict) -> str | None:
     limit = _budget(config, "sfx_bytes_per_format")
     if limit is None:
         return None
-    for fmt in FORMATS:
+    for fmt in config.formats:
         used = sum(record[fmt]["bytes"] for record in manifest["banks"].values())
         if used > limit:
             return f"budget sfx_bytes_per_format: the banks' .{fmt} files come to {used:,} bytes, over {limit:,}"
@@ -400,7 +409,7 @@ def _summarise(report: Report, config: Config, manifest: dict, echo) -> None:
             + ", ".join(f"#{m.k} {m.loudness:.1f}" for m in rows)
             + f" {checks.LABEL[group.measure]} (target {group.target:g})"
         )
-    for fmt in FORMATS:
+    for fmt in config.formats:
         used = sum(record[fmt]["bytes"] for record in manifest["banks"].values())
         echo(f"  .{fmt}: {used:,} bytes in all banks (budget {_budget(config, 'sfx_bytes_per_format') or 0:,})")
 
@@ -418,14 +427,14 @@ def check(root: Path, echo=print) -> list[str]:
     recipes, found = _load_recipes(config, files)
     manifest = read_manifest(root) or {"banks": {}, "cues": {}}
     hasher = Hasher(config, registry)
-    out_dir = bank_dir(root)
+    out_dir = config.path("sfx")
 
     for c in files:
         if c not in manifest["cues"]:
-            found.append(f"{c}: has no manifest entry (run npm run sounds)")
+            found.append(f"{c}: has no manifest entry (run `sound sfx build`)")
     for c in manifest["cues"]:
         if c not in files:
-            found.append(f"{c}: in the manifest but has no recipe (run npm run sounds)")
+            found.append(f"{c}: in the manifest but has no recipe (run `sound sfx build`)")
     for c, recipe in recipes.items():
         for id in recipe.source_ids():
             try:
@@ -434,17 +443,17 @@ def check(root: Path, echo=print) -> list[str]:
                 found.append(str(error))
         entry = manifest["cues"].get(c)
         if entry is not None and entry.get("inputs") != hasher.inputs(recipe):
-            found.append(f"{c}: its recipe, sources or settings changed since the last build (run npm run sounds)")
+            found.append(f"{c}: its recipe, sources or settings changed since the last build (run `sound sfx build`)")
 
     for name, record in sorted(manifest["banks"].items()):
-        problems = _bank_file_problems(name, record, out_dir)
+        problems = _bank_file_problems(name, record, out_dir, config.formats)
         found += problems
         if any(p.endswith(f"{name}.json is missing") for p in problems):
             continue
         cues = sorted(c for c, e in manifest["cues"].items() if e.get("bank") == name)
         try:
             pairs = [(m, d) for c in cues for m, d in zip(manifest["cues"][c]["markers"], manifest["cues"][c]["durationsMs"], strict=True)]
-            expected, total_ms = expected_sprite(name, pairs, int(config.gap_ms))
+            expected, total_ms = expected_sprite(name, pairs, int(config.gap_ms), config.formats)
             sprite = json.loads((out_dir / f"{name}.json").read_text(encoding="utf-8"))
         except (json.JSONDecodeError, KeyError, TypeError, ValueError):
             expected, sprite, total_ms = None, {}, None
@@ -461,10 +470,14 @@ def check(root: Path, echo=print) -> list[str]:
             found.append(problem)
     limit = _budget(config, "voice_bytes_per_format")
     if limit is not None:
-        for fmt in FORMATS:
-            used = sum(p.stat().st_size for p in voice_dir(root).glob(f"*.{fmt}")) if voice_dir(root).exists() else 0
-            if used > limit:
-                found.append(f"budget voice_bytes_per_format: the voice .{fmt} files come to {used:,} bytes, over {limit:,}")
+        for folder in voice_folders(config):
+            for fmt in config.formats:
+                used = sum(p.stat().st_size for p in folder.glob(f"*.{fmt}")) if folder.exists() else 0
+                if used > limit:
+                    found.append(
+                        f"budget voice_bytes_per_format: {folder.parent.name}/{folder.name}/*.{fmt} "
+                        f"come to {used:,} bytes, over {limit:,}"
+                    )
 
     if not found:
         echo(f"sfx check: {len(manifest['cues'])} cues and {len(manifest['banks'])} banks up to date, within budget")

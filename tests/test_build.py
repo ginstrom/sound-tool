@@ -9,8 +9,9 @@ import re
 
 import pytest
 
-from yomi_audio import build as sfx
-from yomi_audio.errors import AudioError
+from sound_tool import __version__
+from sound_tool import build as sfx
+from sound_tool.errors import AudioError
 from conftest import run_cli
 
 FIXTURE_CUES = ["battle.hit.slash", "battle.impact.fireball", "ui.click"]
@@ -95,7 +96,7 @@ def built(project):
 def test_build_writes_the_manifest_and_banks_in_c6_shape(built):
     data = manifest(built)
     assert data["version"] == 1
-    assert data["tool"] == "yomi-audio 0.1.0"
+    assert data["tool"] == f"sound {__version__}"
     assert sorted(data["cues"]) == FIXTURE_CUES
     assert sorted(data["banks"]) == ["battle", "ui"]
     for name, bank in data["banks"].items():
@@ -343,7 +344,7 @@ def test_a_variant_longer_than_max_ms_fails(project):
 def test_a_variant_over_its_ceiling_fails(project, monkeypatch):
     # The renderer never passes a ceiling itself; check that the build would
     # still catch a variant that did (a future post step after normalising).
-    from yomi_audio import recipe
+    from sound_tool import recipe
 
     real = recipe.render_variant
     monkeypatch.setattr(sfx, "render_variant", lambda r, k, reg, sr: real(r, k, reg, sr) * 4.0)
@@ -352,7 +353,7 @@ def test_a_variant_over_its_ceiling_fails(project, monkeypatch):
 
 
 def test_a_variant_off_its_loudness_target_fails(project, monkeypatch):
-    from yomi_audio import recipe
+    from sound_tool import recipe
 
     real = recipe.render_variant
     monkeypatch.setattr(sfx, "render_variant", lambda r, k, reg, sr: real(r, k, reg, sr) * 0.5)
@@ -361,7 +362,7 @@ def test_a_variant_off_its_loudness_target_fails(project, monkeypatch):
 
 
 def test_a_variant_with_dc_offset_fails(project, monkeypatch):
-    from yomi_audio import recipe
+    from sound_tool import recipe
 
     real = recipe.render_variant
     monkeypatch.setattr(sfx, "render_variant", lambda r, k, reg, sr: real(r, k, reg, sr) * 0.2 + 0.01)

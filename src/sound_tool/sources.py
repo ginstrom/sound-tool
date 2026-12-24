@@ -37,11 +37,11 @@ FIELD_ORDER = (
 SOURCES_HEADER = """\
 # Every source a sound recipe may name: trimmed CC0 or own excerpts (mono,
 # 48 kHz FLAC under sources/), the reverb impulses the tool renders, and later
-# the narrator's reference clips. Add one with `yomi-audio source add` (see
+# the narrator's reference clips. Add one with `sound source add` (see
 # audio/CLAUDE.md), never by hand: it trims, sums to mono, resamples and
 # records both hashes.
 #
-# Fields: id ([a-z0-9_]+, unique), file (relative to audio/), licence, author,
+# Fields: id ([a-z0-9_]+, unique), file (relative to the root), licence, author,
 # url (the page the licence is stated on), original (its name in the pack or
 # site), original_sha256 (of the downloaded file), excerpt (seconds of the
 # original kept), sha256 (of the committed file), retrieved, notes.

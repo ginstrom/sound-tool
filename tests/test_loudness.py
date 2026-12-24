@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from yomi_audio import loudness
-from yomi_audio.errors import AudioError
+from sound_tool import loudness
+from sound_tool.errors import AudioError
 
 SR = 48000
 

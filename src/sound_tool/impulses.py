@@ -109,7 +109,7 @@ def build_impulses(root: Path, names: list[str] | None = None) -> list[tuple[Pat
             "id": id,
             "file": f"impulses/{name}.flac",
             "licence": "own",
-            "author": "generated: yomi-audio impulse build",
+            "author": "generated: sound impulse build",
             "url": "local",
             "original": f"impulses/{name}.toml",
             "sha256": sha256_file(path),
