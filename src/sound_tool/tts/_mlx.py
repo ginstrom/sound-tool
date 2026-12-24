@@ -1,14 +1,38 @@
 """What every engine shares: loading a pinned model through mlx-audio, seeding,
 and gathering its output. mlx is imported only inside these functions."""
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
 from ..errors import AudioError
 from .base import ADAPTER_VERSION
-from .models import BACKEND, ModelPin
+from .models import BACKEND, EXTRA_PINS, ModelPin
 
 _loaded: dict[tuple[str, str], object] = {}
+
+
+@contextmanager
+def _extras_pinned():
+    """While a model loads, anything in EXTRA_PINS is fetched at its commit."""
+    import huggingface_hub as hub
+
+    def pinned(fetch):
+        def call(repo_id, *args, **kwargs):
+            if repo_id in EXTRA_PINS:
+                kwargs["revision"] = EXTRA_PINS[repo_id]
+            return fetch(repo_id, *args, **kwargs)
+        return call
+
+    # Chatterbox fetches with the first of these, and Turbo with the second.
+    originals = {name: getattr(hub, name) for name in ("snapshot_download", "hf_hub_download")}
+    for name, fetch in originals.items():
+        setattr(hub, name, pinned(fetch))
+    try:
+        yield
+    finally:
+        for name, fetch in originals.items():
+            setattr(hub, name, fetch)
 
 
 def load(pin: ModelPin):
@@ -24,7 +48,8 @@ def load(pin: ModelPin):
                 "voices need the tts extra, on an Apple silicon Mac: install sound-tool[tts]"
             ) from None
         path = snapshot_download(pin.repo, revision=pin.revision)
-        _loaded[key] = load_model(Path(path))
+        with _extras_pinned():
+            _loaded[key] = load_model(Path(path))
     return _loaded[key]
 
 

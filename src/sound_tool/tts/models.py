@@ -23,6 +23,12 @@ class ModelPin:
     checked: str                # when the card was read
 
 
+# What an engine's own code fetches beside its model, without naming a commit.
+# `_mlx.load` holds it to these.
+EXTRA_PINS: dict[str, str] = {
+    "mlx-community/S3TokenizerV2": "e0c9886f0e1c35ae85b1f27277416fb19fc72bec",   # both Chatterboxes; from FunAudioLLM/CosyVoice2-0.5B, Apache-2.0
+}
+
 PINS: dict[str, ModelPin] = {
     "chatterbox_multilingual": ModelPin(
         repo="mlx-community/chatterbox-multilingual-v3",
